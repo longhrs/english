@@ -26,6 +26,7 @@ public final class AppRepo {
 
     /** 练习结束后由 QuizActivity 写入，供 ResultActivity 读取。 */
     public QuizResult lastResult;
+    public String lastQuizMode;
     public String lastQuizUnitId;
     public String lastQuizTitle;
 

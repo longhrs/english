@@ -98,6 +98,19 @@ public class ProgressManagerTest {
     }
 
     @Test
+    public void wrongAnswerInBoxOneWaitsOneDay() {
+        WordProgress wp = new WordProgress(KEY);
+        assertEquals(0L, ReviewScheduler.nextReviewAt(wp));
+
+        ReviewScheduler.onAnswer(wp, false, T0); // 答错回第 1 盒 -> 次日到期
+        assertEquals(1, wp.box);
+        assertFalse("答错后不应立刻重复到期", ReviewScheduler.isDue(wp, T0));
+        assertFalse("答错未满一天不应到期", ReviewScheduler.isDue(wp, T0 + DAY / 2));
+        assertTrue("答错满一天后应到期复习", ReviewScheduler.isDue(wp, T0 + DAY));
+        assertEquals(T0 + DAY, ReviewScheduler.nextReviewAt(wp));
+    }
+
+    @Test
     public void dueListOnlyContainsLearnedWords() {
         ProgressManager progress = new ProgressManager(new MemoryProgressStore());
         progress.recordAnswer(KEY, false, T0);

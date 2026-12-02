@@ -46,20 +46,53 @@ jobs:
       - name: 单元测试
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: 构建 Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: 准备发布签名（如已配置 Secrets）
+        id: signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEYSTORE_PASSWORD" ] \
+             && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::未配置固定发布签名（RELEASE_KEYSTORE_BASE64 等 Secrets），回退到 Debug APK；不同次构建的 Debug 签名不同，无法直接覆盖升级。"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 构建 APK
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore_path }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          else
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: 整理产物
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ShenzhenPrimaryEnglish-debug.apk
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/ShenzhenPrimaryEnglish.apk
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk dist/ShenzhenPrimaryEnglish.apk
+          fi
           ls -lh dist
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: ShenzhenPrimaryEnglish-debug-apk
-          path: dist/ShenzhenPrimaryEnglish-debug.apk
+          name: ShenzhenPrimaryEnglish-apk
+          path: dist/ShenzhenPrimaryEnglish.apk
           if-no-files-found: error
 
       - name: 发布 Release（附带 APK）
@@ -82,7 +115,7 @@ jobs:
           fi
           echo "发布版本：$VERSION"
           APK="dist/ShenzhenPrimaryEnglish-${VERSION}.apk"
-          cp dist/ShenzhenPrimaryEnglish-debug.apk "$APK"
+          cp dist/ShenzhenPrimaryEnglish.apk "$APK"
           cat > /tmp/notes.md <<'NOTES'
           面向深圳小学一至六年级的英语自学应用：**知识引导** + **练习验证**，完全离线。
 

@@ -24,7 +24,7 @@ public final class HomeActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         repo = AppRepo.get(this);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
     }
 
     @Override
@@ -34,18 +34,22 @@ public final class HomeActivity extends Activity {
     }
 
     private void build() {
+        Ui.styleStatusBar(this);
         LinearLayout root = Ui.column(this);
         root.setBackgroundColor(Ui.BG);
-        root.addView(hero());
+        View heroView = hero();
+        root.addView(heroView);
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        scroll.setClipToPadding(false);
         LinearLayout content = Ui.column(this);
         int pad = Ui.dp(this, 14);
         content.setPadding(pad, pad, pad, Ui.dp(this, 28));
         scroll.addView(content);
         root.addView(scroll);
+        Ui.applySystemBarInsets(root, heroView, content);
         setContentView(root);
 
         if (repo.loadError() != null) {

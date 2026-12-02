@@ -24,7 +24,7 @@ public final class ReviewActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         repo = AppRepo.get(this);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
         String requested = getIntent().getStringExtra("tab");
         if (requested != null) {
             tab = requested;

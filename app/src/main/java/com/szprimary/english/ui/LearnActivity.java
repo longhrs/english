@@ -29,7 +29,7 @@ public final class LearnActivity extends Activity {
         super.onCreate(savedInstanceState);
         repo = AppRepo.get(this);
         unit = repo.curriculum().unit(getIntent().getStringExtra("unitId"));
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
         build();
     }
 

@@ -171,4 +171,49 @@ public class QuizGeneratorTest {
                             || question.wordKey.equals(words.get(1).key()));
         }
     }
+
+    @Test
+    public void spellingSkipsLongAndNonAlphaWordsEvenInFallback() {
+        List<Word> hardWords = new ArrayList<Word>();
+        hardWords.add(curriculum.word("g4u5/shop assistant"));
+        hardWords.add(curriculum.word("g3u6/bus stop"));
+        hardWords.add(curriculum.word("g3u4/T-shirt"));
+        hardWords.add(curriculum.word("g3u6/supermarket"));
+        List<Question> questions = QuizGenerator.forWords(hardWords, curriculum.allWords(),
+                QuizOptions.of(12, 42L));
+        assertEquals(12, questions.size());
+        for (int i = 0; i < questions.size(); i++) {
+            assertFalse("长词或含空格/连字符词条不应出拼写题: " + questions.get(i).correctText,
+                    questions.get(i).type == QuestionType.SPELLING);
+        }
+    }
+
+    @Test
+    public void patternBlankOptionsAreSingleTokensWithConsistentCase() {
+        List<Grade> grades = curriculum.grades;
+        for (int g = 0; g < grades.size(); g++) {
+            Grade grade = grades.get(g);
+            List<Word> pool = pool(grade);
+            for (int u = 0; u < grade.units.size(); u++) {
+                Unit unit = grade.units.get(u);
+                List<Question> questions = QuizGenerator.forUnit(unit, pool,
+                        QuizOptions.of(30, 100L + u));
+                for (int i = 0; i < questions.size(); i++) {
+                    Question q = questions.get(i);
+                    if (q.type != QuestionType.PATTERN_BLANK) {
+                        continue;
+                    }
+                    boolean answerUpper = Character.isUpperCase(q.correctText.charAt(0));
+                    for (int k = 0; k < q.options.size(); k++) {
+                        String opt = q.options.get(k);
+                        assertFalse(unit.id + " 填空干扰项不应含空格: " + opt, opt.indexOf(' ') >= 0);
+                        if (answerUpper) {
+                            assertTrue(unit.id + " 首字母应与答案一致大写: " + opt,
+                                    Character.isUpperCase(opt.charAt(0)));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

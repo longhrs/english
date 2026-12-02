@@ -14,7 +14,7 @@ public final class AboutActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
         build();
     }
 

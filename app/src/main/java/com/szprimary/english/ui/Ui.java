@@ -187,22 +187,100 @@ public final class Ui {
         return bar;
     }
 
+    /** 配置状态栏图标颜色与低版本状态栏背景色（兼容 Android 15 全面屏）。 */
+    @SuppressWarnings("deprecation")
+    public static void styleStatusBar(Activity activity) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.view.WindowInsetsController controller = activity.getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(0,
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            activity.getWindow().setStatusBarColor(PRIMARY_DARK);
+        }
+    }
+
+    /** 适配 Android 15 Edge-to-Edge：给顶栏补状态栏/挖孔内边距，给内容区补底部导航栏与输入法内边距。 */
+    public static void applySystemBarInsets(final View root, final View topView, final View bottomView) {
+        final int topL = topView == null ? 0 : topView.getPaddingLeft();
+        final int topT = topView == null ? 0 : topView.getPaddingTop();
+        final int topR = topView == null ? 0 : topView.getPaddingRight();
+        final int topB = topView == null ? 0 : topView.getPaddingBottom();
+
+        final int botL = bottomView == null ? 0 : bottomView.getPaddingLeft();
+        final int botT = bottomView == null ? 0 : bottomView.getPaddingTop();
+        final int botR = bottomView == null ? 0 : bottomView.getPaddingRight();
+        final int botB = bottomView == null ? 0 : bottomView.getPaddingBottom();
+
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            @SuppressWarnings("deprecation")
+            public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                int top;
+                int bottom;
+                int left;
+                int right;
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    android.graphics.Insets sys = insets.getInsets(
+                            android.view.WindowInsets.Type.systemBars()
+                                    | android.view.WindowInsets.Type.displayCutout());
+                    android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+                    top = sys.top;
+                    bottom = Math.max(sys.bottom, ime.bottom);
+                    left = sys.left;
+                    right = sys.right;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                    left = insets.getSystemWindowInsetLeft();
+                    right = insets.getSystemWindowInsetRight();
+                }
+                if (topView != null) {
+                    topView.setPadding(topL + left, topT + top, topR + right, topB);
+                    if (bottomView != null) {
+                        bottomView.setPadding(botL + left, botT, botR + right, botB + bottom);
+                    }
+                } else if (bottomView != null) {
+                    bottomView.setPadding(botL + left, botT + top, botR + right, botB + bottom);
+                }
+                return insets;
+            }
+        });
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                v.requestApplyInsets();
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+            }
+        });
+    }
+
     /** 整页骨架：标题栏 + 可滚动内容区，返回内容容器供调用方填充。 */
     public static LinearLayout page(Activity activity, String titleText, String right) {
+        styleStatusBar(activity);
         LinearLayout root = column(activity);
         root.setBackgroundColor(BG);
+        View topBar = null;
         if (titleText != null) {
-            root.addView(header(activity, titleText, right));
+            topBar = header(activity, titleText, right);
+            root.addView(topBar);
         }
         ScrollView scroll = new ScrollView(activity);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         LinearLayout content = column(activity);
         int pad = dp(activity, 14);
         content.setPadding(pad, pad, pad, dp(activity, 28));
         scroll.addView(content);
         root.addView(scroll);
+        applySystemBarInsets(root, topBar, content);
         activity.setContentView(root);
         return content;
     }

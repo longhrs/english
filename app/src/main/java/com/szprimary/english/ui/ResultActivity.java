@@ -22,7 +22,7 @@ public final class ResultActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         repo = AppRepo.get(this);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
         build();
     }
 
@@ -75,14 +75,19 @@ public final class ResultActivity extends Activity {
         }
 
         final String unitId = repo.lastQuizUnitId;
+        final String quizMode = repo.lastQuizMode != null
+                ? repo.lastQuizMode
+                : (unitId != null ? "unit" : "review");
         Button again = Ui.primary(this, "再练一遍");
         again.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Intent intent = new Intent(ResultActivity.this, QuizActivity.class);
-                if (unitId != null) {
+                if ("unit".equals(quizMode) && unitId != null) {
                     intent.putExtra("mode", "unit");
                     intent.putExtra("unitId", unitId);
+                } else if ("wrong".equals(quizMode)) {
+                    intent.putExtra("mode", "wrong");
                 } else {
                     intent.putExtra("mode", "review");
                 }
@@ -92,7 +97,7 @@ public final class ResultActivity extends Activity {
         });
         content.addView(again);
 
-        if (!repo.progress().wrongBook().isEmpty()) {
+        if (!"wrong".equals(quizMode) && !repo.progress().wrongBook().isEmpty()) {
             Button wrongBook = Ui.soft(this, "只练错题（" + repo.progress().wrongBook().size() + " 个词）");
             wrongBook.setOnClickListener(new View.OnClickListener() {
                 @Override

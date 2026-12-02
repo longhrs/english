@@ -42,7 +42,7 @@ public final class QuizActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         repo = AppRepo.get(this);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
         mode = getIntent().getStringExtra("mode");
         if (mode == null) {
             mode = "unit";
@@ -77,9 +77,24 @@ public final class QuizActivity extends Activity {
                 words = words.subList(0, 12);
             }
             QuizOptions options = QuizOptions.of(Math.max(4, words.size()), now);
+            int maxGrade = maxGradeOf(words);
+            if (maxGrade > 0) {
+                options.forGrade(maxGrade);
+            }
             questions = QuizGenerator.forWords(words, repo.curriculum().allWords(), options);
         }
         return new QuizSession(questions, now);
+    }
+
+    private int maxGradeOf(List<Word> words) {
+        int maxGrade = 0;
+        for (int i = 0; i < words.size(); i++) {
+            Unit u = repo.curriculum().unit(words.get(i).unitId);
+            if (u != null && u.grade > maxGrade) {
+                maxGrade = u.grade;
+            }
+        }
+        return maxGrade;
     }
 
     private void resetQuestionState() {
@@ -375,6 +390,7 @@ public final class QuizActivity extends Activity {
         String unitId = unit == null ? null : unit.id;
         repo.progress().recordQuiz(unitId, result, System.currentTimeMillis());
         repo.lastResult = result;
+        repo.lastQuizMode = mode;
         repo.lastQuizUnitId = unitId;
         repo.lastQuizTitle = titleText;
         startActivity(new Intent(this, ResultActivity.class));

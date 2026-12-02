@@ -23,7 +23,7 @@ public final class UnitsActivity extends Activity {
         super.onCreate(savedInstanceState);
         repo = AppRepo.get(this);
         gradeNumber = getIntent().getIntExtra("grade", 1);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
+        Ui.styleStatusBar(this);
     }
 
     @Override

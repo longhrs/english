@@ -60,40 +60,87 @@ public final class QuizGenerator {
                 : new QuestionType[]{QuestionType.CN_TO_EN, QuestionType.EN_TO_CN};
 
         List<Question> questions = new ArrayList<Question>();
+        Set<String> usedWordTypes = new HashSet<String>();
         for (int i = 0; i < shuffledWords.size() && questions.size() < wordQuota; i++) {
             Word word = shuffledWords.get(i);
-            QuestionType type = cycle[i % cycle.length];
-            if (type == QuestionType.SPELLING && word.en.length() > 10) {
-                type = QuestionType.CN_TO_EN;
-            }
+            QuestionType type = resolveWordType(word, cycle[i % cycle.length]);
             Question q = wordQuestion(word, type, distractorPool, random);
             if (q != null) {
                 questions.add(q);
+                usedWordTypes.add(wordTypeKey(word, type));
             }
         }
         for (int i = 0; i < patternQuestions.size() && questions.size() < wanted; i++) {
             questions.add(patternQuestions.get(i));
         }
-        // 词条不够时循环补足，保证题量稳定。
-        for (int i = 0; questions.size() < wanted && !shuffledWords.isEmpty(); i++) {
-            Word word = shuffledWords.get(i % shuffledWords.size());
-            Question q = wordQuestion(word, cycle[(i + 1) % cycle.length], distractorPool, random);
-            if (q != null) {
-                questions.add(q);
-            }
-            if (i > wanted * 4) {
-                break;
+        // 词条不够时先用未出过的题型组合补足，仍不足再循环补齐，保证题量稳定。
+        for (int pass = 0; pass < 2 && questions.size() < wanted && !shuffledWords.isEmpty(); pass++) {
+            boolean uniqueOnly = pass == 0;
+            for (int i = 0; questions.size() < wanted; i++) {
+                Word word = shuffledWords.get(i % shuffledWords.size());
+                QuestionType chosenType = null;
+                if (uniqueOnly) {
+                    for (int t = 0; t < cycle.length; t++) {
+                        QuestionType candidate = resolveWordType(word, cycle[(i + 1 + t) % cycle.length]);
+                        if (!usedWordTypes.contains(wordTypeKey(word, candidate))) {
+                            chosenType = candidate;
+                            break;
+                        }
+                    }
+                    if (chosenType == null) {
+                        if (i >= shuffledWords.size() * cycle.length) {
+                            break;
+                        }
+                        continue;
+                    }
+                } else {
+                    chosenType = resolveWordType(word, cycle[(i + 1) % cycle.length]);
+                }
+                Question q = wordQuestion(word, chosenType, distractorPool, random);
+                if (q != null) {
+                    questions.add(q);
+                    usedWordTypes.add(wordTypeKey(word, chosenType));
+                }
+                if (i > wanted * 4) {
+                    break;
+                }
             }
         }
         Collections.shuffle(questions, random);
         return questions;
     }
 
+    private static QuestionType resolveWordType(Word word, QuestionType requested) {
+        if (requested == QuestionType.SPELLING && !isSpellable(word)) {
+            return QuestionType.CN_TO_EN;
+        }
+        return requested;
+    }
+
+    /** 仅对长度不超过 10 的纯字母单词出拼写题，避免词组或带符号词条误导字母数提示。 */
+    private static boolean isSpellable(Word word) {
+        if (word.en == null || word.en.length() < 2 || word.en.length() > 10) {
+            return false;
+        }
+        for (int i = 0; i < word.en.length(); i++) {
+            char c = word.en.charAt(i);
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String wordTypeKey(Word word, QuestionType type) {
+        return word.key() + "#" + type.name();
+    }
+
     private static Question wordQuestion(Word word, QuestionType type, List<Word> pool, Random random) {
         String explain = word.en + "  " + word.ipa + "  " + word.pos + "  " + word.cn
                 + "\n例：" + word.exEn + "\n    " + word.exCn;
         if (type == QuestionType.SPELLING) {
-            String hint = "首字母 " + word.en.charAt(0) + "，共 " + word.en.length() + " 个字母";
+            int letters = countLetters(word.en);
+            String hint = "首字母 " + word.en.charAt(0) + "，共 " + letters + " 个字母";
             return new Question(type, "根据中文写出单词：" + word.cn, hint,
                     new ArrayList<String>(), -1, word.en, explain, word.en, word.key(), word.unitId);
         }
@@ -116,19 +163,24 @@ public final class QuizGenerator {
                 word.en, word.key(), word.unitId);
     }
 
+    private static int countLetters(String text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private static Question patternQuestion(SentencePattern pattern, List<Word> pool, Random random) {
         Example example = pickExample(pattern, random);
         if (example == null) {
             return null;
         }
         String[] tokens = example.en.split(" ");
-        int blankIndex = -1;
-        for (int i = 0; i < tokens.length; i++) {
-            String bare = strip(tokens[i]);
-            if (bare.length() >= 3 && (blankIndex < 0 || bare.length() > strip(tokens[blankIndex]).length())) {
-                blankIndex = i;
-            }
-        }
+        int blankIndex = pickBlankIndex(tokens);
         if (blankIndex < 0) {
             return null;
         }
@@ -138,15 +190,20 @@ public final class QuizGenerator {
             if (i > 0) {
                 sentence.append(' ');
             }
-            sentence.append(i == blankIndex ? tokens[i].replace(answer, "_____") : tokens[i]);
+            sentence.append(i == blankIndex ? replaceTokenCore(tokens[i], answer) : tokens[i]);
         }
 
+        boolean answerCapitalized = Character.isUpperCase(answer.charAt(0));
         List<String> options = new ArrayList<String>();
         options.add(answer);
         Set<String> used = new HashSet<String>();
         used.add(answer.toLowerCase(Locale.ENGLISH));
         for (int guard = 0; options.size() < 4 && guard < 200 && !pool.isEmpty(); guard++) {
-            String candidate = pool.get(random.nextInt(pool.size())).en;
+            String rawCandidate = pool.get(random.nextInt(pool.size())).en;
+            if (rawCandidate.indexOf(' ') >= 0) {
+                continue;
+            }
+            String candidate = matchCase(rawCandidate, answerCapitalized);
             if (used.add(candidate.toLowerCase(Locale.ENGLISH))) {
                 options.add(candidate);
             }
@@ -159,6 +216,46 @@ public final class QuizGenerator {
         String explain = "句型：" + pattern.en + "\n" + pattern.cn + "\n完整句子：" + example.en + "\n" + example.cn;
         return new Question(QuestionType.PATTERN_BLANK, "补全句子：" + sentence, example.cn,
                 options, correctIndex, answer, explain, example.en, null, pattern.unitId);
+    }
+
+    /** 优先挖非句首的长词，避免句首大写直接暴露答案；没有合适词时退回句首。 */
+    private static int pickBlankIndex(String[] tokens) {
+        int best = -1;
+        for (int i = 1; i < tokens.length; i++) {
+            String bare = strip(tokens[i]);
+            if (bare.length() >= 3 && (best < 0 || bare.length() > strip(tokens[best]).length())) {
+                best = i;
+            }
+        }
+        if (best >= 0) {
+            return best;
+        }
+        if (tokens.length > 0 && strip(tokens[0]).length() >= 3) {
+            return 0;
+        }
+        return -1;
+    }
+
+    private static String replaceTokenCore(String token, String answer) {
+        int pos = token.indexOf(answer);
+        if (pos < 0) {
+            return "_____";
+        }
+        return token.substring(0, pos) + "_____" + token.substring(pos + answer.length());
+    }
+
+    private static String matchCase(String candidate, boolean capitalizeFirst) {
+        if (candidate == null || candidate.length() == 0) {
+            return candidate;
+        }
+        if (capitalizeFirst) {
+            return Character.toUpperCase(candidate.charAt(0)) + candidate.substring(1);
+        }
+        if (candidate.length() > 1 && Character.isUpperCase(candidate.charAt(0))
+                && Character.isLowerCase(candidate.charAt(1))) {
+            return Character.toLowerCase(candidate.charAt(0)) + candidate.substring(1);
+        }
+        return candidate;
     }
 
     private static Question orderQuestion(SentencePattern pattern, Random random) {
@@ -193,20 +290,30 @@ public final class QuizGenerator {
     }
 
     private static List<Word> pickDistractors(Word target, List<Word> pool, int n, Random random) {
+        List<Word> sameUnitSamePos = new ArrayList<Word>();
         List<Word> samePos = new ArrayList<Word>();
+        List<Word> sameUnitOther = new ArrayList<Word>();
         List<Word> others = new ArrayList<Word>();
         for (int i = 0; i < pool.size(); i++) {
             Word w = pool.get(i);
             if (w.en.equalsIgnoreCase(target.en) || w.cn.equals(target.cn)) {
                 continue;
             }
-            if (w.pos.equals(target.pos)) {
+            boolean sameUnit = target.unitId != null && target.unitId.equals(w.unitId);
+            boolean sameWordPos = w.pos.equals(target.pos);
+            if (sameUnit && sameWordPos) {
+                sameUnitSamePos.add(w);
+            } else if (sameWordPos) {
                 samePos.add(w);
+            } else if (sameUnit) {
+                sameUnitOther.add(w);
             } else {
                 others.add(w);
             }
         }
+        Collections.shuffle(sameUnitSamePos, random);
         Collections.shuffle(samePos, random);
+        Collections.shuffle(sameUnitOther, random);
         Collections.shuffle(others, random);
 
         List<Word> picked = new ArrayList<Word>();
@@ -214,7 +321,9 @@ public final class QuizGenerator {
         Set<String> usedCn = new HashSet<String>();
         usedEn.add(target.en.toLowerCase(Locale.ENGLISH));
         usedCn.add(target.cn);
-        List<Word> ordered = new ArrayList<Word>(samePos);
+        List<Word> ordered = new ArrayList<Word>(sameUnitSamePos);
+        ordered.addAll(samePos);
+        ordered.addAll(sameUnitOther);
         ordered.addAll(others);
         for (int i = 0; i < ordered.size() && picked.size() < n; i++) {
             Word w = ordered.get(i);
